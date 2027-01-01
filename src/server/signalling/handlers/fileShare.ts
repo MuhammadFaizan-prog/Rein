@@ -19,6 +19,25 @@ export interface SharedFile {
 	uploadedAt: number
 	uploadedBy: string
 	diskPath: string
+	storageDir: string
+}
+
+function hasControlChars(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i)
+		if (code === 0x7f || (code < 0x20 && code !== 0x09)) {
+			return true
+		}
+	}
+	return false
+}
+
+function isPathInside(targetPath: string, rootDir: string): boolean {
+	const relative = path.relative(rootDir, targetPath)
+	return (
+		relative === "" ||
+		(!relative.startsWith("..") && !path.isAbsolute(relative))
+	)
 }
 
 export interface DirectoryItem {
@@ -403,7 +422,12 @@ function receiveUpload(
 				? Buffer.from(nameMatch[1], "binary").toString("utf8")
 				: "file"
 			const ctMatch = headerBlock.match(/Content-Type:\s*([^\r\n]+)/i)
-			const mimeType = ctMatch ? ctMatch[1].trim() : "application/octet-stream"
+			const rawMimeType = ctMatch ? ctMatch[1].trim() : ""
+			// A control character here would make the download's writeHead throw.
+			const mimeType =
+				rawMimeType && !hasControlChars(rawMimeType)
+					? rawMimeType
+					: "application/octet-stream"
 
 			// Normalize Windows slashes and extract safe basename
 			let normalizedName = name.replace(/\\/g, "/")
@@ -520,9 +544,10 @@ export async function handleFileUpload(
 	if (!requireAuth(req, res)) return
 
 	try {
+		const uploadDir = path.resolve(getUploadDir())
 		const { id, name, mimeType, size, diskPath } = await receiveUpload(
 			req,
-			getUploadDir(),
+			uploadDir,
 		)
 		const file: SharedFile = {
 			id,
@@ -532,6 +557,7 @@ export async function handleFileUpload(
 			uploadedAt: Date.now(),
 			uploadedBy,
 			diskPath,
+			storageDir: uploadDir,
 		}
 		fileStore.set(id, file)
 		logger.info(`File uploaded to ${diskPath} (${size} bytes) by ${uploadedBy}`)
@@ -754,10 +780,10 @@ export function handleFileDownload(
 }
 
 /** DELETE /api/files?fileId=<id>  — remove a file */
-export function handleFileDelete(
+export async function handleFileDelete(
 	req: IncomingMessage,
 	res: ServerResponse,
-): void {
+): Promise<void> {
 	const url = parseRequestUrl(req)
 	if (!url) {
 		json(res, 400, { error: "Invalid request URL" })
@@ -769,13 +795,45 @@ export function handleFileDelete(
 		json(res, 400, { error: "Missing fileId" })
 		return
 	}
-	const deleted = fileStore.delete(fileId)
-	if (deleted) {
-		broadcastFileEvent({ type: "file-deleted", fileId })
-		json(res, 200, { ok: true })
-	} else {
+	const file = fileStore.get(fileId)
+	if (!file) {
 		json(res, 404, { error: "File not found" })
+		return
 	}
+
+	const resolvedFilePath = path.resolve(file.diskPath)
+	const resolvedStorageDir = path.resolve(file.storageDir)
+	if (isPathInside(resolvedFilePath, resolvedStorageDir)) {
+		try {
+			await fs.promises.unlink(resolvedFilePath)
+		} catch (unlinkErr: unknown) {
+			// Treat already-missing file as successful cleanup
+			if ((unlinkErr as NodeJS.ErrnoException).code !== "ENOENT") {
+				logger.error(
+					`Failed to delete file on disk (${resolvedFilePath}): ${String(unlinkErr)}`,
+				)
+				json(res, 500, { ok: false, error: "Failed to delete file from disk" })
+				return
+			}
+		}
+
+		// Prune empty per-upload UUID directory after successful unlink or accepted ENOENT
+		const parentDir = path.dirname(resolvedFilePath)
+		if (
+			parentDir !== resolvedStorageDir &&
+			isPathInside(parentDir, resolvedStorageDir)
+		) {
+			try {
+				await fs.promises.rmdir(parentDir)
+			} catch {
+				// Ignore non-empty or missing directory errors
+			}
+		}
+	}
+
+	fileStore.delete(fileId)
+	broadcastFileEvent({ type: "file-deleted", fileId })
+	json(res, 200, { ok: true })
 }
 
 const notifyClientCleanups = new WeakMap<ServerResponse, () => void>()

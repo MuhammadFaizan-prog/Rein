@@ -100,6 +100,7 @@ export const i18n = {
 				"Server config saved. Please restart Rein for the changes to take effect.",
 			saveConfig: "Save Config",
 			saving: "Saving\u2026",
+			saved: "Saved",
 			invalidPortAlert: "Please enter a valid port number (1\u201365535).",
 			sharedDirectory: "Shared Download & Upload Directory",
 			sharedDirectoryHelp:
@@ -110,6 +111,7 @@ export const i18n = {
 			unknownError: "Unknown error",
 		},
 		controlBar: {
+			controls: "Controls",
 			scrollMode: "Toggle scroll",
 			leftClick: "Left click",
 			rightClick: "Right click",
@@ -132,6 +134,10 @@ export const i18n = {
 			scrollActive: "SCROLL Active",
 		},
 		extraKeys: {
+			groupMedia: "Media",
+			groupKeys: "Keys",
+			groupNavigation: "Navigation",
+			groupFunction: "Function",
 			mute: "Mute",
 			volDown: "Vol Down",
 			volUp: "Vol Up",
@@ -184,12 +190,15 @@ export const i18n = {
 			mouseLockedHint: "Mouse locked. Press {key} to unlock.",
 			enterFullscreen: "Enter Fullscreen",
 			exitFullscreen: "Exit Fullscreen",
+			retryCountdown: "Retrying in {seconds}s",
+			retryNow: "Retry now",
 		},
 		errorComponent: {
 			unknownError: "Unknown Error",
 			unexpectedNetworkError: "An unexpected network error occurred.",
 			connectionFailedTitle: "Connection Failed",
-			connectionFailedBody: "Unable to establish WebRTC stream connection.",
+			connectionFailedBody:
+				"Could not reach the host. Check that Rein is running on the host, both devices are on the same network, and port 3000 (or your configured port) is allowed through the firewall.",
 			hostErrorTitle: "Host Error",
 			hostErrorFallback: "The host reported an error",
 			unauthorizedTitle: "Authentication Failed",
